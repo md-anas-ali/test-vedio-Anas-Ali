@@ -1,0 +1,66 @@
+<meta charset="utf-8">
+<style>body{margin:0;overflow:hidden}#c{position:fixed;left:30px;right:30px;bottom:250px;text-align:center;
+font:800 52px 'Noto Sans Bengali','Noto Sans',sans-serif;color:#fff;-webkit-text-stroke:8px #111;paint-order:stroke fill}</style>
+<div id="c"></div>
+<script>
+let R,S,C,D,O={},arrow;
+const V=a=>new THREE.Vector3(...(a||[0,0,0])), ease=x=>x<0?0:x>1?1:x*x*(3-2*x), rad=Math.PI/180;
+const mat=c=>new THREE.MeshStandardMaterial({color:c||'#ccc',roughness:.7,flatShading:true});
+function geo(s,[w,h,d]){
+  let g;
+  if(s==='cyl') g=new THREE.CylinderGeometry(.5,.5,1,24);
+  else if(s==='cone') g=new THREE.ConeGeometry(.5,1,16);
+  else if(s==='sphere') g=new THREE.SphereGeometry(.5,16,12);
+  else if(s==='torus') g=new THREE.TorusGeometry(.4,.1,10,32);
+  else if(s==='gear'){const sh=new THREE.Shape();for(let i=0;i<48;i++){const a=i/48*Math.PI*2,r=i%4<2?.5:.4;sh[i?'lineTo':'moveTo'](Math.cos(a)*r,Math.sin(a)*r)}
+    g=new THREE.ExtrudeGeometry(sh,{depth:1,bevelEnabled:false});g.translate(0,0,-.5)}
+  else g=new THREE.BoxGeometry(1,1,1);
+  g.scale(w,h,d);return g;
+}
+function add(parent,s,p,size,c,r){
+  const m=new THREE.Mesh(geo(s,size||[1,1,1]),mat(c));m.position.copy(V(p));
+  if(r)m.rotation.set(r[0]*rad,r[1]*rad,r[2]*rad);
+  m.castShadow=m.receiveShadow=true;parent.add(m);return m;
+}
+function setup(data){
+  D=data;R=new THREE.WebGLRenderer({antialias:true});R.setSize(720,1280);R.shadowMap.enabled=true;document.body.prepend(R.domElement);
+  S=new THREE.Scene();S.background=new THREE.Color('#7fc4f5');S.fog=new THREE.Fog('#7fc4f5',70,170);
+  C=new THREE.PerspectiveCamera(48,720/1280,.5,400);
+  S.add(new THREE.HemisphereLight('#ffffff','#557744',.75));
+  const sun=new THREE.DirectionalLight('#fff4dd',.8);sun.position.set(20,35,15);sun.castShadow=true;
+  Object.assign(sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30});sun.shadow.mapSize.set(2048,2048);S.add(sun);
+  add(S,'box',[0,-1.05,0],[400,2,400],'#5fae3c');
+  let n=1;const rnd=()=>(n=n*16807%2147483647)/2147483647;
+  for(let i=0;i<110;i++){const a=rnd()*6.28,r=22+rnd()*40,x=Math.cos(a)*r,z=Math.sin(a)*r,h=1.5+rnd()*2;
+    add(S,'cyl',[x,.4,z],[.3,.8,.3],'#7a5230');add(S,'cone',[x,.8+h/2,z],[h*.7,h,h*.7],'#2f7d32')}
+  for(let i=0;i<14;i++){const a=i/14*6.28;add(S,'sphere',[Math.cos(a)*80,-3,Math.sin(a)*80],[34,14+rnd()*16,34],'#6fb84a')}
+  for(const o of D.objects){const g=new THREE.Group();g.position.copy(V(o.at));
+    for(const p of o.parts||[])add(g,p.s,p.p,p.size,p.c,p.r);
+    S.add(g);O[o.id]={g,o,since:o.hidden?null:-9,gone:null}}
+  for(const b of D.beats){for(const id of b.show||[])if(O[id]&&O[id].since===null)O[id].since=b.start;
+    for(const id of b.hide||[])if(O[id])O[id].gone=b.start}
+  arrow=new THREE.Group();add(arrow,'cyl',[0,0,0],[.35,2.4,.35],'#ff2020');add(arrow,'cone',[0,1.8,0],[1,1.2,1],'#ff2020');S.add(arrow);
+}
+function draw(t){
+  const B=D.beats;let i=B.length-1;while(i>0&&B[i].start>t)i--;
+  const b=B[i],a=B[Math.max(i-1,0)],k=ease((t-b.start)/Math.min(1.6,b.dur)),mix=(x,y)=>x+(y-x)*k;
+  const tg=V(a.cam.target).lerp(V(b.cam.target),k),d=mix(a.cam.dist,b.cam.dist),el=mix(a.cam.el,b.cam.el)*rad;
+  const az=(mix(a.cam.az,b.cam.az)+t*1.5)*rad;
+  C.position.set(tg.x+d*Math.cos(el)*Math.sin(az),tg.y+d*Math.sin(el),tg.z+d*Math.cos(el)*Math.cos(az));C.lookAt(tg);
+  const f=b.flash||{},pulse=(t-b.start<2.2)?Math.abs(Math.sin((t-b.start)*4.5)):0;
+  for(const [id,x] of Object.entries(O)){
+    const on=x.since!==null&&t>=x.since&&(x.gone===null||t<x.gone);x.g.visible=on;if(!on)continue;
+    x.g.scale.setScalar(Math.max(.01,ease((t-x.since)/.7)));
+    const s=x.o.spin;if(s)x.g.rotation.set(s[0]*t,s[1]*t,s[2]*t);
+    const hot=(f.ids||[]).includes(id);
+    x.g.children.forEach(m=>{m.material.emissive.set(hot?f.color:'#000');m.material.emissiveIntensity=hot?pulse*.8:0});
+  }
+  const ar=b.arrow;arrow.visible=!!ar;
+  if(ar){const from=V(ar.from),dir=V(ar.to).sub(from);
+    arrow.position.copy(from).addScaledVector(dir,(t*.6)%1);
+    arrow.quaternion.setFromUnitVectors(V([0,1,0]),dir.normalize())}
+  const w=b.say.split(/\s+/),parts=Math.ceil(w.length/3),j=Math.min(parts-1,Math.floor((t-b.start)/b.dur*parts));
+  document.getElementById('c').textContent=w.slice(j*3,j*3+3).join(' ');
+  R.render(S,C);
+}
+</script>

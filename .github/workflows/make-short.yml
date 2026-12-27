@@ -1,0 +1,30 @@
+name: Make 3D Short
+on:
+  workflow_dispatch:
+    inputs:
+      topic: {description: "টপিক (ফাঁকা রাখলে AI নিজে বেছে নেবে)", required: false, default: ""}
+      lang: {description: "ভাষা", type: choice, options: [bn, en], default: bn}
+      seconds: {description: "দৈর্ঘ্য (সেকেন্ড)", type: choice, options: ["25", "35", "50"], default: "35"}
+      demo: {description: "ডেমো (API key ছাড়া)", type: boolean, default: false}
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core
+          pip install playwright edge-tts
+          playwright install --with-deps chromium
+          npm install three@0.149.0
+      - run: python make.py
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TOPIC: ${{ inputs.topic }}
+          LANG_CODE: ${{ inputs.lang }}
+          SECONDS_LEN: ${{ inputs.seconds }}
+          DEMO: ${{ inputs.demo }}
+      - uses: actions/upload-artifact@v4
+        with: {name: short-video, path: out/}
